@@ -1,5 +1,7 @@
 import numpy as np
 
+CAM_TILT = np.radians(15) 
+
 def R_z(psi):
     """
     Rotation matrix about the z-axis.
@@ -39,7 +41,15 @@ def R_wb(psi, theta, phi):
 
 R_bc = np.diag([1.0, -1.0, -1.0])   # camera -> body (nadir)
 
-def R_wc(psi, theta, phi):
+R_fwd = np.column_stack([
+    [0.0, -1.0, 0.0],
+    [0.0, 0.0, -1.0],
+    [1.0, 0.0, 0.0]
+])
+
+R_bc_fwd = R_y(CAM_TILT) @ R_fwd
+
+def R_wc(psi, theta, phi, R_bc=R_bc):
     """Camera to world."""
     return R_wb(psi, theta, phi) @ R_bc
 
@@ -76,6 +86,21 @@ def footprint(psi, theta, phi, camera_position):
         P = r + t * d_w       
         pts.append(P[:2])                        
     return np.array(pts)
+
+def in_image(r, psi, theta, phi,P, R_bc=R_bc_fwd):
+    """
+    Project world point P  into the camera at pos r with attitute (psi, theta, phi).
+    Returns a tuple (visible, u, v) where visible is a boolean indicating if the point is visible,
+    and (u, v) are the pixel coordinates in the image.
+    """
+    r = np.asarray(r, dtype = float)
+    P = np.asarray(P, dtype= float)
+    p_c = R_wc(psi, theta, phi, R_bc).T @ (P - r)
+    if p_c[2] <= 0:
+        return False, np.nan, np.nan
+    u, v, _ = K @ (p_c / p_c[2])
+    visible = bool(0 <= u < W_px and 0 <= v < H_px)
+    return visible, u, v
 
 obstacles = [ 
     (10, 20, -5, 5, 15),
