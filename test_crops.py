@@ -1,84 +1,30 @@
-"""Crop hands out of the HaGRID images and split them by person.
-
-Run from the project root:  python -m cnn.make_crops
-Writes data/crops/<class>/<image_id>.jpg and data/crops/index.csv
-"""
-import csv
-import json
-from pathlib import Path
-
-import numpy as np
-from PIL import Image
-
-CLASSES = ["palm", "fist", "like", "dislike", "peace"]
-SRC = Path("data/hagrid-sample-30k-384p")
-DST = Path("data/crops")
-CROP_PX = 128               # CNN input size [px]
-PAD = 0.15                  # margin on each side, as a fraction of the box's longer side
-SPLIT = (0.70, 0.15, 0.15)  # train / val / test fractions of PEOPLE, not images
-SEED = 0
+from cnn.make_crops import find_box, split_by_user, square_crop_box
 
 
-def square_crop_box(bbox, img_w, img_h, pad=PAD):
-    """
-    HaGRID box [x, y, w, h] (normalized, top-left origin) -> pixel box (left, top, right, bottom).
-    Square so the resize to CROP_PX does not stretch the hand; padded so the fingers are not cut off;
-    shifted (not shrunk) to stay inside the image.
-    """
-    x, y, w, h = bbox
-    cx, cy = (x + w / 2) * img_w, (y + h / 2) * img_h
-    side = int(round(min(max(w * img_w, h * img_h) * (1 + 2 * pad), img_w, img_h)))
-    left = int(round(np.clip(cx - side / 2, 0, img_w - side)))
-    top = int(round(np.clip(cy - side / 2, 0, img_h - side)))
-    return left, top, left + side, top + side
+def test_crop_is_square_and_contains_the_hand():
+    left, top, right, bottom = square_crop_box([0.4, 0.4, 0.1, 0.2], 512, 384)
+    assert right - left == bottom - top
+    assert left <= 0.4 * 512 and right >= 0.5 * 512        # hand's x-extent inside the crop
+    assert top <= 0.4 * 384 and bottom >= 0.6 * 384        # hand's y-extent inside the crop
 
 
-def find_box(ann, label):
-    """The box whose label matches the class. Images can also contain 'no_gesture' hands."""
-    for box, lab in zip(ann["bboxes"], ann["labels"]):
-        if lab == label:
-            return box
-    return None
+def test_crop_at_image_corner_stays_inside_image():
+    left, top, right, bottom = square_crop_box([0.95, 0.0, 0.05, 0.1], 512, 384)
+    assert 0 <= left and right <= 512 and 0 <= top and bottom <= 384
+    assert right - left == bottom - top
 
 
-def split_by_user(user_ids, fractions=SPLIT, seed=SEED):
-    """Map each person to 'train', 'val' or 'test', so nobody appears in two splits."""
-    users = sorted(set(user_ids))
-    np.random.default_rng(seed).shuffle(users)
-    n_train = int(fractions[0] * len(users))
-    n_val = int(fractions[1] * len(users))
-    return {u: "train" if i < n_train else "val" if i < n_train + n_val else "test"
-            for i, u in enumerate(users)}
+def test_find_box_skips_no_gesture_hand():
+    ann = {"bboxes": [[0.0, 0.0, 0.1, 0.1], [0.5, 0.5, 0.1, 0.1]], "labels": ["no_gesture", "palm"]}
+    assert find_box(ann, "palm") == [0.5, 0.5, 0.1, 0.1]
+    assert find_box(ann, "fist") is None
 
 
-def main():
-    rows, skipped = [], 0
-    for label in CLASSES:
-        anns = json.loads((SRC / "ann_train_val" / f"{label}.json").read_text())
-        (DST / label).mkdir(parents=True, exist_ok=True)
-        for img_path in sorted((SRC / "hagrid_30k" / f"train_val_{label}").glob("*.jpg")):
-            ann = anns.get(img_path.stem)          # the JSON covers all of HaGRID: look up by id
-            box = find_box(ann, label) if ann else None
-            if box is None:
-                skipped += 1
-                continue
-            out = DST / label / img_path.name
-            with Image.open(img_path) as img:
-                crop = img.convert("RGB").crop(square_crop_box(box, *img.size))
-                crop.resize((CROP_PX, CROP_PX), Image.BILINEAR).save(out, quality=95)
-            rows.append({"path": str(out), "label": label, "user_id": ann["user_id"]})
-
-    split = split_by_user([r["user_id"] for r in rows])
-    for r in rows:
-        r["split"] = split[r["user_id"]]
-    with open(DST / "index.csv", "w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=["path", "label", "user_id", "split"])
-        writer.writeheader()
-        writer.writerows(rows)
-
-    counts = {s: sum(r["split"] == s for r in rows) for s in ("train", "val", "test")}
-    print(f"{len(rows)} crops, {skipped} skipped, {len(split)} people, images per split: {counts}")
-
-
-if __name__ == "__main__":
-    main()
+def test_split_puts_each_person_in_exactly_one_split():
+    rows = [(f"user{i % 40}", f"img{i}") for i in range(200)]   # 40 people, 5 images each
+    split = split_by_user([u for u, _ in rows])
+    people = {s: {u for u, _ in rows if split[u] == s} for s in ("train", "val", "test")}
+    assert not (people["train"] & people["val"])
+    assert not (people["train"] & people["test"])
+    assert not (people["val"] & people["test"])
+    assert all(people.values())                                 # no split is empty
