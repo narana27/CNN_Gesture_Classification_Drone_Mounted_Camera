@@ -142,7 +142,7 @@ def run_episode(policy, wind, seed, sensor=None, record=False, r_fix=R_FIX, wall
     r, phi, alt = 8.0, phi0, max(ALT, min_altitude(walls))
     heading_seen = heading                                          # last heading the camera saw
     compensate = policy != "active_nocomp"
-    log = {k: [] for k in ("t", "x", "p", "b", "visible", "d", "blur", "x_des")}
+    log = {k: [] for k in ("t", "x", "p", "b", "visible", "d", "blur", "x_des", "heading")}
     visible_steps, track_err = 0, []
 
     for k in range(int(T_MAX / DT)):
@@ -181,7 +181,7 @@ def run_episode(policy, wind, seed, sensor=None, record=False, r_fix=R_FIX, wall
                 b = belief_update(b, z, sensor.likelihood(d_eff, blur))
         if record:
             for key, val in (("t", t), ("x", x), ("p", p), ("b", b), ("visible", visible),
-                             ("d", d), ("blur", blur), ("x_des", x_des)):
+                             ("d", d), ("blur", blur), ("x_des", x_des), ("heading", heading)):
                 log[key].append(np.copy(val))
         if b.max() >= COMMIT:
             break
