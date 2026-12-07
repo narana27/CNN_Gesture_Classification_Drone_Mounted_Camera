@@ -113,14 +113,19 @@ def los_visible(camera_position, target_position, obstacles, n_steps=200):
     """
     for (x0, x1, y0, y1, hb) in obstacles:
         assert x0 < x1 and y0 < y1, f"bad box {(x0, x1, y0, y1, hb)}: min must be < max"
+    if len(obstacles) == 0:
+        return True
     camera_position = np.asarray(camera_position, dtype=float)
     target_position = np.asarray(target_position, dtype=float)
-    for t in np.linspace(0, 1, n_steps):
-        point = camera_position + t * (target_position - camera_position)
-        for (x_min, x_max, y_min, y_max, z_max) in obstacles:
-            if x_min <= point[0] <= x_max and y_min <= point[1] <= y_max and point[2] <= z_max:
-                return False
-    return True
+    # sample the ray and test every sample against every box at once (vectorized: the planner
+    # calls this hundreds of times per replan)
+    t = np.linspace(0, 1, n_steps)[:, None]
+    pts = camera_position + t * (target_position - camera_position)          # (n_steps, 3)
+    box = np.asarray(obstacles, dtype=float)                                 # (n_boxes, 5)
+    x, y, z = pts[:, 0:1], pts[:, 1:2], pts[:, 2:3]
+    inside = ((box[:, 0] <= x) & (x <= box[:, 1]) & (box[:, 2] <= y) & (y <= box[:, 3])
+              & (z <= box[:, 4]))
+    return not bool(inside.any())
 
 from matplotlib.path import Path
 
