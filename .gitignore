@@ -8,3 +8,8 @@ __pycache__/
 .ipynb_checkpoints/
 .DS_Store
 .vscode/
+report/*.aux
+report/*.log
+report/*.fls
+report/*.fdb_latexmk
+report/*.outreport/
