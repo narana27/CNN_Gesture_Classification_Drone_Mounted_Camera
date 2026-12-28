@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image
 
 CLASSES = ["palm", "fist", "like", "dislike", "peace"]
+NO_GESTURE = "no_gesture"   # HaGRID label of the hands that are not gesturing (see cnn/no_gesture.py)
 SRC = Path("data/hagrid-sample-30k-384p")
 DST = Path("data/crops")
 CROP_PX = 128               # CNN input size [px]
@@ -41,6 +42,13 @@ def find_box(ann, label):
     return None
 
 
+def save_hand_crop(img_path, box, out):
+    """Cut the hand box out of a photo and save it at the CNN input size."""
+    with Image.open(img_path) as img:
+        crop = img.convert("RGB").crop(square_crop_box(box, *img.size))
+        crop.resize((CROP_PX, CROP_PX), Image.BILINEAR).save(out, quality=95)
+
+
 def split_by_user(user_ids, fractions=SPLIT, seed=SEED):
     """Map each person to 'train', 'val' or 'test', so nobody appears in two splits."""
     users = sorted(set(user_ids))
@@ -63,9 +71,7 @@ def main():
                 skipped += 1
                 continue
             out = DST / label / img_path.name
-            with Image.open(img_path) as img:
-                crop = img.convert("RGB").crop(square_crop_box(box, *img.size))
-                crop.resize((CROP_PX, CROP_PX), Image.BILINEAR).save(out, quality=95)
+            save_hand_crop(img_path, box, out)
             rows.append({"path": str(out), "label": label, "user_id": ann["user_id"]})
 
     split = split_by_user([r["user_id"] for r in rows])
